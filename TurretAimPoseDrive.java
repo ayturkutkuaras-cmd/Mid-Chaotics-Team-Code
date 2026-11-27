@@ -111,9 +111,9 @@ public class TurretAimPoseDrive extends LinearOpMode {
     private static final double HOLD_HEADING_TOLERANCE_DEG = 2.0;
 
     // Safety check: while pose hold is trying to drive back, the distance to
-    // the saved point should shrink. If it grows substantially over this
-    // interval, stop automatic driving. That usually means a pod axis/sign or
-    // drive motor direction does not match the assumptions in this code.
+    // the saved point should shrink. Remember the SMALLEST error seen since
+    // hold began; if the error grows enough from that value, stop driving.
+    // This also catches slow divergence over several check intervals.
     private static final double HOLD_CHECK_INTERVAL_SEC = 0.20;
     private static final double HOLD_MAX_ERROR_GROWTH_MM = 15.0;
     private static final double HOLD_CHECK_MIN_ERROR_MM = 20.0;
@@ -331,10 +331,12 @@ public class TurretAimPoseDrive extends LinearOpMode {
                             if (distanceToHoldMm > errorAtCheckStartMm
                                     + HOLD_MAX_ERROR_GROWTH_MM) {
                                 holdFault = true;
-                            } else {
+                            } else if (distanceToHoldMm < errorAtCheckStartMm) {
+                                // Lower the baseline only when we really got
+                                // closer. Never raise it while drifting away.
                                 errorAtCheckStartMm = distanceToHoldMm;
-                                holdCheckTimer.reset();
                             }
+                            holdCheckTimer.reset();
                         }
                     } else if (distanceToHoldMm <= HOLD_CHECK_MIN_ERROR_MM) {
                         checkingHoldProgress = false;
@@ -390,7 +392,7 @@ public class TurretAimPoseDrive extends LinearOpMode {
                         debugDistanceToHoldMm);
                 telemetry.addData("Encoder reversed (X, Y)", "%s, %s",
                         REVERSE_X_ENCODER, REVERSE_Y_ENCODER);
-                telemetry.addData("Code revision", "Aim + PoseHold 2");
+                telemetry.addData("Code revision", "Aim + PoseHold 3");
                 telemetry.update();
             }
         } finally {
