@@ -12,6 +12,7 @@ This is a **source-only** collection, not a complete Android Studio FTC SDK proj
 | `TurretOnlyControl.java` | Two position-mode turret servos with manual movement and automatic turns. |
 | `PinpointRelativePose.java` | Read-only `(x, y, theta)` odometry display; X/Y are millimeters and theta is degrees. |
 | `PinpointMecanumPoseHold.java` | Mecanum drive and automatic pose hold, with Pinpoint telemetry and a stop-on-divergence guard. **This hold controller is still being tested on the robot.** |
+| `TurretFieldLock.java` | Turret field lock: the turret keeps a fixed field heading while the robot turns, with an optional point lock on a fixed field `(x, y)` target. Uses the Pinpoint pose and two position servos. |
 
 ## Earlier standalone variants
 
