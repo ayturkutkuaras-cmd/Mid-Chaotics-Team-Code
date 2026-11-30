@@ -18,6 +18,8 @@ import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
  *
  * Left stick: forward/backward and left/right movement.
  * Right stick X: clockwise/counterclockwise rotation.
+ * While translating without a turn command, Pinpoint holds the heading so
+ * small wheel differences do not make a sideways drive arc around.
  * With both sticks centered, the robot drives back toward its saved pose.
  * The turret automatically points the shooter toward TARGET_X_MM/TARGET_Y_MM.
  * All coordinates are relative to the robot's position at START.
@@ -97,6 +99,14 @@ public class TurretAimPoseDrive extends LinearOpMode {
     // Stick movements smaller than this are treated as zero. This prevents
     // tiny controller noise from repeatedly changing the saved hold pose.
     private static final double STICK_DEADBAND = 0.06;
+
+    // During manual translation, use Pinpoint heading to resist unintended
+    // rotation. The right stick always overrides this correction. Increase
+    // KP a little if the robot still arcs; lower it if the robot wiggles.
+    // Keep the correction capped so it cannot overpower the driver's strafe.
+    private static final double STRAIGHT_HEADING_KP = 0.018; // power per degree
+    private static final double STRAIGHT_HEADING_MAX_POWER = 0.25;
+    private static final double STRAIGHT_HEADING_TOLERANCE_DEG = 0.75;
 
     // Position control: P pulls toward the saved spot, while D opposes
     // ongoing motion. D helps the robot brake after you release the stick
@@ -203,6 +213,13 @@ public class TurretAimPoseDrive extends LinearOpMode {
         double holdYmm = 0.0;
         double holdHeadingDeg = 0.0;
 
+        // Heading to maintain while moving the left stick without turning.
+        // After an intentional right-stick turn, the new heading becomes the
+        // target. This is separate from the saved pose used after release.
+        double driveHeadingTargetDeg = 0.0;
+        boolean headingTargetValid = false;
+        boolean wasTurning = false;
+
         // The fault stays latched until the driver moves a stick again. This
         // prevents a misconfigured pose loop from repeatedly driving away.
         boolean holdFault = false;
@@ -227,6 +244,11 @@ public class TurretAimPoseDrive extends LinearOpMode {
                 poseReady = poseReady && Double.isFinite(xMm)
                         && Double.isFinite(yMm)
                         && Double.isFinite(headingDeg);
+                if (!poseReady) {
+                    // Reacquire the current heading when Pinpoint becomes
+                    // ready again instead of steering toward a stale angle.
+                    headingTargetValid = false;
+                }
 
                 // FTC reports negative left-stick Y when pushed forward.
                 // Positive values here mean forward, right, and clockwise.
@@ -240,6 +262,41 @@ public class TurretAimPoseDrive extends LinearOpMode {
                 if (REVERSE_FRONT) {
                     forward = -forward;
                     right = -right;
+                }
+
+                boolean justReleasedTurn = wasTurning && clockwise == 0.0;
+                if (poseReady && (!headingTargetValid || clockwise != 0.0
+                        || justReleasedTurn)) {
+                    // Follow the driver's intentional turn. Capture the
+                    // final heading again on the first loop after release.
+                    driveHeadingTargetDeg = headingDeg;
+                    headingTargetValid = true;
+                }
+                wasTurning = clockwise != 0.0;
+
+                double straightHeadingErrorDeg = 0.0;
+                double straightTurnCorrection = 0.0;
+                if (poseReady && headingTargetValid && clockwise == 0.0
+                        && (forward != 0.0 || right != 0.0)) {
+                    straightHeadingErrorDeg = wrapDegrees(
+                            driveHeadingTargetDeg - headingDeg);
+                    if (Math.abs(straightHeadingErrorDeg)
+                            > STRAIGHT_HEADING_TOLERANCE_DEG) {
+                        // Pinpoint heading is positive counterclockwise;
+                        // mecanum turn input is positive clockwise.
+                        straightTurnCorrection = clamp(
+                                -STRAIGHT_HEADING_KP * straightHeadingErrorDeg,
+                                -STRAIGHT_HEADING_MAX_POWER,
+                                STRAIGHT_HEADING_MAX_POWER);
+                    }
+                }
+
+                if (justReleasedTurn && poseReady) {
+                    // Avoid jumping back to the pose from one loop before
+                    // the driver released the rotation stick.
+                    holdXmm = xMm;
+                    holdYmm = yMm;
+                    holdHeadingDeg = headingDeg;
                 }
 
                 boolean driverMoving = forward != 0.0 || right != 0.0
@@ -259,10 +316,15 @@ public class TurretAimPoseDrive extends LinearOpMode {
                     if (poseReady) {
                         holdXmm = xMm;
                         holdYmm = yMm;
-                        holdHeadingDeg = headingDeg;
+                        // Preserve the straight-drive heading even if the
+                        // wheels made us drift slightly while translating.
+                        holdHeadingDeg = clockwise != 0.0
+                                ? headingDeg : driveHeadingTargetDeg;
                     }
-                    setMecanumPower(forward, right, clockwise, 1.0);
-                    mode = "MANUAL";
+                    setMecanumPower(forward, right,
+                            clockwise + straightTurnCorrection, 1.0);
+                    mode = straightTurnCorrection != 0.0
+                            ? "MANUAL + HEADING CORRECTION" : "MANUAL";
                 } else if (poseReady && !ENABLE_POSE_HOLD) {
                     setMecanumPower(0.0, 0.0, 0.0, 1.0);
                     mode = "POSE HOLD DISABLED";
@@ -383,6 +445,11 @@ public class TurretAimPoseDrive extends LinearOpMode {
                 telemetry.addData("Saved hold pose", "(%.2f mm, %.2f mm, %.2f deg)",
                         holdXmm, holdYmm, holdHeadingDeg);
                 telemetry.addData("Drive mode", mode);
+                telemetry.addData("Straight heading target / error",
+                        "%.2f / %.2f deg", driveHeadingTargetDeg,
+                        straightHeadingErrorDeg);
+                telemetry.addData("Straight turn correction", "%.3f",
+                        straightTurnCorrection);
                 telemetry.addData("Pinpoint status", status);
                 telemetry.addData("Forward error / command", "%.1f mm / %.3f",
                         debugForwardErrorMm, debugForwardCommand);
@@ -392,7 +459,7 @@ public class TurretAimPoseDrive extends LinearOpMode {
                         debugDistanceToHoldMm);
                 telemetry.addData("Encoder reversed (X, Y)", "%s, %s",
                         REVERSE_X_ENCODER, REVERSE_Y_ENCODER);
-                telemetry.addData("Code revision", "Aim + PoseHold 3");
+                telemetry.addData("Code revision", "Aim + straight strafe 4");
                 telemetry.update();
             }
         } finally {
@@ -515,6 +582,10 @@ public class TurretAimPoseDrive extends LinearOpMode {
         while (angle > 180.0) angle -= 360.0;
         while (angle < -180.0) angle += 360.0;
         return angle;
+    }
+
+    private double clamp(double value, double minimum, double maximum) {
+        return Math.max(minimum, Math.min(maximum, value));
     }
 
     private void setMecanumPower(double forward, double right,
