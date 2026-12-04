@@ -62,8 +62,8 @@ public class FullTeleOpV1 extends LinearOpMode {
     private static final boolean REVERSE_LEFT_DOWN_MOTOR = false;
     private static final boolean REVERSE_RIGHT_DOWN_MOTOR = true;
 
-    // Stick movements smaller than this are treated as zero. This prevents
-    // tiny controller noise from repeatedly changing the saved hold pose.
+    // Stick movements smaller than this are treated as zero, preventing
+    // controller noise from slowly driving the robot while idle.
     private static final double STICK_DEADBAND = 0.06;
 
     // During manual translation, use Pinpoint heading to resist unintended
@@ -217,8 +217,7 @@ public class FullTeleOpV1 extends LinearOpMode {
                 double clockwise = deadband(gamepad1.right_stick_x);
 
                 // Reversing the driver-facing front only changes manual
-                // translation. Odometry and automatic pose hold still use
-                // the robot's physical X/Y axes.
+                // translation. Odometry still uses the robot's physical axes.
                 if (REVERSE_FRONT) {
                     forward = -forward;
                     right = -right;
@@ -333,8 +332,7 @@ public class FullTeleOpV1 extends LinearOpMode {
     private void configureMotor(DcMotor motor, boolean reverse) {
         motor.setDirection(reverse ? DcMotor.Direction.REVERSE
                 : DcMotor.Direction.FORWARD);
-        // BRAKE resists rolling when power is zero, but pose hold is the
-        // active correction that drives back after an external push.
+        // BRAKE resists rolling when power is zero.
         motor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         motor.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
     }
@@ -376,7 +374,7 @@ public class FullTeleOpV1 extends LinearOpMode {
         double rightDownPower = forward + right - clockwise;
 
         // Scale all four equally if any exceeds the requested power limit.
-        // Manual driving uses 1.0; automatic holding uses a smaller limit.
+        // Manual driving uses a 1.0 power limit.
         double largest = Math.max(Math.abs(leftUpPower), Math.abs(rightUpPower));
         largest = Math.max(largest, Math.abs(leftDownPower));
         largest = Math.max(largest, Math.abs(rightDownPower));
